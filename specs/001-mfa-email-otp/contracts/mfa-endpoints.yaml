@@ -1,0 +1,290 @@
+openapi: 3.0.0
+info:
+  title: MFA Email OTP API
+  version: 1.0.0
+  description: API endpoints for Email OTP Multi-Factor Authentication
+
+paths:
+  /mfa/enable:
+    post:
+      summary: Request MFA setup (send OTP code)
+      description: Initiates MFA setup by sending an OTP code to the user's registered email address
+      tags:
+        - MFA
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        description: No body required, user identified from authentication token
+      responses:
+        '200':
+          description: OTP code sent successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "OTP code sent to your email address"
+                  expires_in:
+                    type: integer
+                    description: Seconds until OTP expires
+                    example: 300
+        '400':
+          description: MFA already enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized - invalid or missing token
+        '429':
+          description: Too many requests - rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /mfa/verify-setup:
+    post:
+      summary: Verify OTP code to enable MFA
+      description: Verifies the OTP code received via email to complete MFA setup
+      tags:
+        - MFA
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - otp_code
+              properties:
+                otp_code:
+                  type: string
+                  pattern: '^\d{6}$'
+                  description: 6-digit numeric OTP code
+                  example: "123456"
+      responses:
+        '200':
+          description: MFA successfully enabled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "MFA successfully enabled"
+                  enabled_at:
+                    type: string
+                    format: date-time
+        '400':
+          description: Invalid OTP code format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized - invalid or missing token
+        '403':
+          description: OTP code expired, invalid, or exceeded attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests - rate limit exceeded
+
+  /mfa/verify-login:
+    post:
+      summary: Verify OTP code to complete login
+      description: Verifies the OTP code received via email to complete login when MFA is enabled
+      tags:
+        - MFA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - intermediate_token
+                - otp_code
+              properties:
+                intermediate_token:
+                  type: string
+                  description: Intermediate token received from password login endpoint
+                  example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                otp_code:
+                  type: string
+                  pattern: '^\d{6}$'
+                  description: 6-digit numeric OTP code
+                  example: "123456"
+      responses:
+        '200':
+          description: Login successful, returns final access token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+                    example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  token_type:
+                    type: string
+                    example: "bearer"
+        '400':
+          description: Invalid request format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Invalid intermediate token or OTP code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: OTP code expired, invalid, or exceeded attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests - rate limit exceeded
+
+  /mfa/resend-otp:
+    post:
+      summary: Resend OTP code
+      description: Requests a new OTP code, invalidating the previous one. Can be used during setup or login.
+      tags:
+        - MFA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - purpose
+              properties:
+                purpose:
+                  type: string
+                  enum: [setup, login]
+                  description: Purpose of OTP - "setup" for MFA enrollment, "login" for login flow
+                intermediate_token:
+                  type: string
+                  description: Required if purpose is "login", intermediate token from password login
+                  example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+      responses:
+        '200':
+          description: New OTP code sent successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "New OTP code sent to your email address"
+                  expires_in:
+                    type: integer
+                    description: Seconds until OTP expires
+                    example: 300
+        '400':
+          description: Invalid request format or missing required fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized - invalid token (for setup) or invalid intermediate token (for login)
+        '429':
+          description: Too many requests - rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /login:
+    post:
+      summary: User login (modified for MFA)
+      description: Authenticates user with email and password. Returns intermediate token if MFA is enabled, final access token if MFA is disabled.
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    description: MFA enabled - returns intermediate token
+                    properties:
+                      intermediate_token:
+                        type: string
+                        example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                      mfa_required:
+                        type: boolean
+                        example: true
+                      message:
+                        type: string
+                        example: "OTP code sent to your email address"
+                  - type: object
+                    description: MFA disabled - returns final access token
+                    properties:
+                      access_token:
+                        type: string
+                        example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                      token_type:
+                        type: string
+                        example: "bearer"
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests - rate limit exceeded
+
+components:
+  schemas:
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
+          description: Error message (generic, no sensitive information)
+          example: "Invalid credentials"
+      required:
+        - detail
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
